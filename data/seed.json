@@ -137,7 +137,7 @@
         "Nancy"
       ],
       "reminderContact": "Greg Malm",
-      "price": null,
+      "price": 120,
       "biweeklyWeek": "B"
     },
     {
@@ -581,7 +581,6 @@
     "cashAppNancy": 2020.0
   },
   "openItems": [
-    "Price for Malm not set",
     "Price for Aranzatxa not set",
     "Hiawatha city: geocoded only as 1415 Hiawatha Dr, East Dubuque IL; confirm",
     "Airbnb turnover length unknown; 2h estimate used for labor",

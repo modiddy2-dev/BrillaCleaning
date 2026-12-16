@@ -214,6 +214,7 @@ export function knownClientPrice(property: string, note: string | null | undefin
     [/beacon hill/, 100],
     [/beth/, 90],
     [/bridget|bodine/, 120],
+    [/malm/, 120],
   ];
   for (const [pattern, price] of catalog) {
     if (pattern.test(name)) return price;
@@ -369,6 +370,8 @@ export function nancyStops(jobs: ScheduleJob[], date: string, office = OFFICE, r
     .filter((job) => !job.cancelled && job.date === date && job.team.includes(reimburseName))
     .sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
   if (dayJobs.length === 0) return null;
+  // An Airbnb-only day is a turnover at the rental, not a drive Nancy is paid for.
+  if (dayJobs.every((job) => isAirbnbJob(job.property))) return null;
   return [
     { label: "Office", address: office },
     ...dayJobs.map((job) => ({ label: shortLabel(job.property), address: job.address })),

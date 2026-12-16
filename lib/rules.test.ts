@@ -125,19 +125,37 @@ describe("cadence, rentals, and exceptions", () => {
     expect(names).not.toContain("Terry & Angie");
     expect(names).not.toContain("Melrose");
     expect(names).not.toContain("Shady Oaks");
-    expect(jobs.find((job) => job.property === "Malm")?.price).toBeNull();
+    expect(jobs.find((job) => job.property === "Malm")?.price).toBe(120);
   });
 
-  it("leaves unpriced jobs out of revenue but still counts their wages", () => {
+  it("leaves a job with no known price out of revenue but still counts its wages", () => {
     const jobs = weekJobs("2026-11-09");
-    const metrics = weekMetrics(jobs, 0);
-    const malm = jobs.find((job) => job.property === "Malm");
-    expect(malm).toBeTruthy();
-    const pricedOnly = weekMetrics(jobs.filter((job) => job.price != null), 0);
+    const sample = jobs.find((job) => job.team.includes("Nancy"));
+    expect(sample).toBeTruthy();
+    const unpriced: ScheduleJob = { ...sample!, id: "unpriced", property: "Aranzatxa", price: null, payByCleaner: undefined };
+    const withUnpriced = [...jobs, unpriced];
+    const metrics = weekMetrics(withUnpriced, 0);
+    const pricedOnly = weekMetrics(withUnpriced.filter((job) => job.price != null), 0);
     expect(metrics.revenue).toBe(pricedOnly.revenue);
-    expect(metrics.labor).toBe(pricedOnly.labor + (malm ? jobLabor(malm) : 0));
-    const withMalmPriced = jobs.map((job) => (job.property === "Malm" ? { ...job, price: 0 } : job));
-    expect(weekMetrics(withMalmPriced, 0).revenue).toBe(metrics.revenue);
+    expect(metrics.labor).toBe(pricedOnly.labor + jobLabor(unpriced));
+  });
+
+  it("pays no gas when Nancy's only stop is an Airbnb turnover", () => {
+    const sample = weekJobs("2026-11-02").find((job) => job.property === "McCoy");
+    expect(sample).toBeTruthy();
+    const onlyAirbnb: ScheduleJob = {
+      ...sample!,
+      id: "airbnb-only",
+      date: "2026-11-03",
+      start: "13:15",
+      property: "The Dubuque House (Airbnb)",
+      address: "330 W 5th St, Dubuque, IA",
+      team: ["Nancy"],
+      rentalKey: "airbnb",
+    };
+    const withHouse: ScheduleJob = { ...sample!, id: "house", date: "2026-11-03", start: "09:00", team: ["Nancy"] };
+    expect(weekGas([onlyAirbnb], "2026-11-02", cachedMiles, OFFICE).reimbursement).toBe(0);
+    expect(weekGas([onlyAirbnb, withHouse], "2026-11-02", cachedMiles, OFFICE).reimbursement).toBeGreaterThan(0);
   });
 
   it("schedules Southridge every Monday at 9–1 and pays Leah and Nancy $60 each", () => {

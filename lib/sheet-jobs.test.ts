@@ -304,7 +304,7 @@ describe("jobs sheet", () => {
     expect(cleanerJobWage(by("2026-12-15", "McCoy"), "Giselle")).toBe(0);
     expect(by("2026-12-15", "1564 1/2 Central clean")).toMatchObject({ price: 120 });
     expect(cleanerJobWage(by("2026-12-15", "1564 1/2 Central clean"), "Leah")).toBe(30);
-    expect(by("2026-12-23", "Malm").price).toBeNull();
+    expect(by("2026-12-23", "Malm").price).toBe(120);
     expect(cleanerJobWage(by("2026-12-23", "Malm"), "Leah")).toBe(30);
     expect(cleanerJobWage(by("2026-12-23", "Malm"), "Nancy")).toBe(30);
     expect(by("2026-12-23", "Cavanaugh")).toMatchObject({ price: 120 });
