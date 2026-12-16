@@ -1,4 +1,4 @@
-import { fromMinutes, toMinutes, type JobType, type ScheduleJob } from "./rules";
+import { fromMinutes, knownClientPrice, toMinutes, type JobType, type ScheduleJob } from "./rules";
 
 /**
  * One row of the jobs tab, keyed by header name. Dates may be YYYY-MM-DD or a
@@ -211,7 +211,8 @@ export function jobsFromSheetValues(rows: unknown[][]): ScheduleJob[] {
     const note = cellText(readCell(row, index, "notes"));
     const eventId = cellText(readCell(row, index, "event_id"));
     const team = parseTeam(readCell(row, index, "team"));
-    const price = parseNumber(readCell(row, index, "price"));
+    const sheetPrice = parseNumber(readCell(row, index, "price"));
+    const price = sheetPrice != null ? sheetPrice : knownClientPrice(client, note);
     const hours = parseNumber(readCell(row, index, "hours"));
     let start = parseSheetTime(readCell(row, index, "start"));
     let end = parseSheetTime(readCell(row, index, "end"));

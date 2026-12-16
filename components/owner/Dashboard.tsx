@@ -11,6 +11,7 @@ import {
   SOUTHRIDGE_MONDAY_WAGE,
   isMondayTerritoryJob,
   jobLabor,
+  paidTeam,
   todayChicago,
   mondayOf,
   type Lang,
@@ -176,8 +177,8 @@ function Jobs({ data, lang }: { data: OwnerWeek; lang: Lang }) {
               {!job.cancelled && job.note && /\bmoved\b/i.test(job.note) ? <p className="mt-1 text-xs font-bold uppercase text-amber-200">{text.moved}</p> : null}
               {!job.cancelled && job.note && /\breplac/i.test(job.note) ? <p className="mt-1 text-xs font-bold uppercase text-amber-200">{text.replaced}</p> : null}
               {job.note ? <p className="mt-1 text-sm text-slate-400">{redactPrivate(job.note)}</p> : null}
-              {isMondayTerritoryJob(job) ? <p className="mt-1 text-sm text-brand-100">{text.territoryPay.replaceAll("{wage}", formatMoney(SOUTHRIDGE_MONDAY_WAGE))}</p> : null}
-              <p className="mt-2 font-mono text-sm text-white">{text.cols[6]} {priced ? formatMoney(job.price ?? 0) : "—"} · {text.cols[7]} {priced ? formatMoney(labor) : "—"} · {text.cols[8]} {priced ? formatMoney((job.price ?? 0) - labor) : "—"}</p>
+              {isMondayTerritoryJob(job) ? <p className="mt-1 text-sm text-brand-100">{text.territoryPay.replaceAll("{names}", paidTeam(job.team).join(" · ") || text.owner).replaceAll("{wage}", formatMoney(SOUTHRIDGE_MONDAY_WAGE))}</p> : null}
+              <p className="mt-2 font-mono text-sm text-white">{text.cols[6]} {priced ? formatMoney(job.price ?? 0) : "—"} · {text.cols[7]} {formatMoney(labor)} · {text.cols[8]} {priced ? formatMoney((job.price ?? 0) - labor) : "—"}</p>
             </article>
           );
         })}

@@ -281,4 +281,45 @@ describe("jobs sheet", () => {
       price: null,
     });
   });
+
+  it("fills a blank client price from the usual rate and keeps the sheet pay", () => {
+    const jobs = jobsFromSheetValues(
+      grid([
+        { date: "2026-12-15", start: "09:00", end: "13:00", client_name: "McCoy", team: "Giselle, Leah & Nancy", pay_leah: 60, pay_nancy: 60, pay_giselle: 0 },
+        { date: "2026-12-15", start: "13:15", end: "15:15", client_name: "1564 1/2 Central clean", team: "Leah & Nancy", client_price: 120, pay_leah: 30, pay_nancy: 30, pay_giselle: 0 },
+        { date: "2026-12-23", start: "09:00", end: "11:00", client_name: "Malm", team: "Leah & Nancy", pay_leah: 30, pay_nancy: 30, pay_giselle: 0 },
+        { date: "2026-12-23", start: "11:15", end: "13:15", client_name: "Cavanaugh", team: "Giselle & Leah", pay_leah: 30, pay_nancy: 0, pay_giselle: 0 },
+        { date: "2026-12-23", start: "13:15", end: "15:15", client_name: "Airbnb", team: "Leah", notes: "2 nights, $55, Leah $35", pay_leah: 35 },
+        { date: "2026-12-26", start: "11:00", end: "13:00", client_name: "Airbnb", team: "Giselle", notes: "3 nights, $75, Giselle unpaid" },
+        { date: "2026-12-28", start: "09:00", end: "13:00", client_name: "Southridge", team: "Giselle & Leah", pay_leah: 60, pay_giselle: 0 },
+        { date: "2026-11-24", start: "09:00", end: "14:30", client_name: "McCoy", team: "Giselle & Nancy", notes: "Client billed $330. Nancy pay $82.50.", pay_nancy: 82.5, pay_giselle: 0 },
+        { date: "2026-12-13", start: "11:00", end: "13:00", client_name: "Airbnb", team: "Nancy", notes: "2 nights, $55" },
+        { date: "2026-11-11", start: "13:15", end: "15:15", client_name: "Airbnb", team: "Leah & Nancy", notes: "weekday turnover" },
+      ]),
+    );
+    const by = (date: string, property: string) => jobs.find((job) => job.date === date && job.property === property)!;
+    expect(by("2026-12-15", "McCoy")).toMatchObject({ price: 360 });
+    expect(cleanerJobWage(by("2026-12-15", "McCoy"), "Leah")).toBe(60);
+    expect(cleanerJobWage(by("2026-12-15", "McCoy"), "Nancy")).toBe(60);
+    expect(cleanerJobWage(by("2026-12-15", "McCoy"), "Giselle")).toBe(0);
+    expect(by("2026-12-15", "1564 1/2 Central clean")).toMatchObject({ price: 120 });
+    expect(cleanerJobWage(by("2026-12-15", "1564 1/2 Central clean"), "Leah")).toBe(30);
+    expect(by("2026-12-23", "Malm").price).toBeNull();
+    expect(cleanerJobWage(by("2026-12-23", "Malm"), "Leah")).toBe(30);
+    expect(cleanerJobWage(by("2026-12-23", "Malm"), "Nancy")).toBe(30);
+    expect(by("2026-12-23", "Cavanaugh")).toMatchObject({ price: 120 });
+    expect(cleanerJobWage(by("2026-12-23", "Cavanaugh"), "Leah")).toBe(30);
+    expect(cleanerJobWage(by("2026-12-23", "Cavanaugh"), "Giselle")).toBe(0);
+    expect(by("2026-12-23", "Airbnb")).toMatchObject({ price: 55 });
+    expect(cleanerJobWage(by("2026-12-23", "Airbnb"), "Leah")).toBe(35);
+    expect(by("2026-12-26", "Airbnb")).toMatchObject({ price: 75 });
+    expect(cleanerJobWage(by("2026-12-26", "Airbnb"), "Giselle")).toBe(0);
+    expect(by("2026-12-28", "Southridge")).toMatchObject({ price: 225 });
+    expect(cleanerJobWage(by("2026-12-28", "Southridge"), "Leah")).toBe(60);
+    expect(cleanerJobWage(by("2026-12-28", "Southridge"), "Nancy")).toBe(0);
+    expect(by("2026-11-24", "McCoy").price).toBe(330);
+    expect(cleanerJobWage(by("2026-12-13", "Airbnb"), "Nancy")).toBe(35);
+    expect(cleanerJobWage(by("2026-11-11", "Airbnb"), "Leah")).toBe(17.5);
+    expect(cleanerJobWage(by("2026-11-11", "Airbnb"), "Nancy")).toBe(17.5);
+  });
 });

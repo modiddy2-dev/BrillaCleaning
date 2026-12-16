@@ -179,7 +179,51 @@ export function nightsBetween(arrive: string, depart: string): number {
 }
 
 export function airbnbPrice(nights: number, base = 55, over3 = 75): number {
-  return nights > 3 ? over3 : base;
+  return nights >= 3 ? over3 : base;
+}
+
+/** Client price when the jobs sheet left client_price blank. Sheet values still win. */
+export function knownClientPrice(property: string, note: string | null | undefined): number | null {
+  const text = note ?? "";
+  if (/no client revenue|not a billed client|\bclient price \$?0\b/i.test(text)) return 0;
+  const explicit =
+    text.match(/client billed \$?(\d+(?:\.\d+)?)/i) ??
+    text.match(/client price \$?(\d+(?:\.\d+)?)/i) ??
+    text.match(/\$(\d+(?:\.\d+)?)\s+total billed/i) ??
+    text.match(/\bbilled \$?(\d+(?:\.\d+)?)/i);
+  if (explicit) return roundMoney(Number(explicit[1]));
+
+  const name = property.toLowerCase();
+  if (name.includes("airbnb") || name.includes("dubuque house")) {
+    const nights = text.match(/(\d+)\s*nights?/i);
+    if (nights) return Number(nights[1]) >= 3 ? 75 : 55;
+    if (/\$75\b/.test(text)) return 75;
+    if (/\$55\b/.test(text)) return 55;
+    return 55;
+  }
+  const catalog: Array<[RegExp, number]> = [
+    [/mccoy/, 360],
+    [/southridge/, 225],
+    [/zach meyers|meyers/, 90],
+    [/central/, 120],
+    [/hiawatha/, 120],
+    [/terry/, 100],
+    [/melrose/, 120],
+    [/shady oaks/, 120],
+    [/cavanaugh/, 120],
+    [/beacon hill/, 100],
+    [/beth/, 90],
+    [/bridget|bodine/, 120],
+  ];
+  for (const [pattern, price] of catalog) {
+    if (pattern.test(name)) return price;
+  }
+  return null;
+}
+
+function isAirbnbJob(property: string): boolean {
+  const name = property.toLowerCase();
+  return name.includes("airbnb") || name.includes("dubuque house");
 }
 
 export function skipsCleaning(stay: { note?: string | null; noCleaning?: boolean }): boolean {
@@ -206,6 +250,7 @@ export function cleanerJobWage(
   const recorded = job.payByCleaner?.[name as "Leah" | "Nancy" | "Giselle"];
   if (typeof recorded === "number" && Number.isFinite(recorded)) return roundMoney(recorded);
   if (isMondayTerritoryJob(job)) return SOUTHRIDGE_MONDAY_WAGE;
+  if (isAirbnbJob(job.property)) return job.team.length >= 2 ? 17.5 : 35;
   return durationHours(job.start, job.end) * wage;
 }
 
@@ -234,12 +279,12 @@ export type WeekMetrics = {
   profitAfterGas: number;
 };
 
-/** Unpriced jobs stay on the calendar and still earn wages, but are left out of revenue, labor, and profit. */
+/** Jobs with no known price stay out of revenue. Their wages still count as labor and pay. */
 export function weekMetrics(jobs: ScheduleJob[], nancyGas: number, wage = HOURLY_WAGE, unpaid: readonly string[] = UNPAID_CLEANERS): WeekMetrics {
   const active = jobs.filter((job) => !job.cancelled);
   const priced = active.filter((job) => job.price != null);
   const revenue = priced.reduce((sum, job) => sum + (job.price ?? 0), 0);
-  const labor = priced.reduce((sum, job) => sum + jobLabor(job, wage, unpaid), 0);
+  const labor = active.reduce((sum, job) => sum + jobLabor(job, wage, unpaid), 0);
   const cleanerHours = active.reduce((sum, job) => sum + durationHours(job.start, job.end) * job.team.length, 0);
   const paidHours = active.reduce((sum, job) => sum + durationHours(job.start, job.end) * paidTeam(job.team, unpaid).length, 0);
   const profit = revenue - labor;

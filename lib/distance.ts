@@ -1,9 +1,10 @@
 import { roundMiles } from "./rules";
 
 /**
- * Road miles for the week of Nov 2–8, 2026, from the handoff (office → jobs in
- * order → office). Cached so the app matches the check numbers with no API key.
- * Unknown pairs fall through to Google Distance Matrix or OSRM when configured.
+ * Road miles from the office at 196 Bluff St. The Nov 2–8 legs are the handoff
+ * figures. Later Dubuque legs are driving miles for the addresses on the jobs
+ * sheet, so Nancy's $0.50/mi gas is not left blank. Unknown pairs still fall
+ * through to Google Distance Matrix or OSRM when configured.
  */
 export const KNOWN_LEG_MILES: Record<string, number> = {
   "office|southridge": 27.0,
@@ -16,6 +17,38 @@ export const KNOWN_LEG_MILES: Record<string, number> = {
   "office|melrose": 0.9,
   "melrose|shady": 2.8,
   "shady|office": 2.0,
+  "office|airbnb": 0.3,
+  "airbnb|office": 0.2,
+  "office|malm": 4.6,
+  "malm|office": 4.5,
+  "office|cavanaugh": 0.6,
+  "cavanaugh|office": 0.5,
+  "office|beacon": 2.8,
+  "beacon|office": 2.9,
+  "office|beth": 3.0,
+  "beth|office": 3.1,
+  "office|central": 1.1,
+  "central|office": 1.0,
+  "office|bridget": 4.9,
+  "bridget|office": 4.8,
+  "office|zach": 0.1,
+  "zach|office": 0.2,
+  "mccoy|airbnb": 4.1,
+  "airbnb|mccoy": 4.0,
+  "mccoy|central": 4.9,
+  "central|mccoy": 4.7,
+  "malm|central": 4.0,
+  "central|malm": 4.1,
+  "malm|airbnb": 4.2,
+  "airbnb|malm": 4.2,
+  "beacon|airbnb": 3.0,
+  "airbnb|beacon": 2.7,
+  "beacon|beth": 0.5,
+  "beth|beacon": 0.5,
+  "central|airbnb": 0.9,
+  "airbnb|central": 0.9,
+  "bridget|airbnb": 4.5,
+  "airbnb|bridget": 4.5,
 };
 
 export function placeKey(addressOrLabel: string): string {
@@ -33,6 +66,9 @@ export function placeKey(addressOrLabel: string): string {
   if (s.includes("barbaralee") || s.includes("fischer") || s.startsWith("beth")) return "beth";
   if (s.includes("carter") || s.includes("aranzatxa")) return "aranzatxa";
   if (s.includes("5th") || s.includes("airbnb") || s.includes("dubuque house")) return "airbnb";
+  if (s.includes("central")) return "central";
+  if (s.includes("caroline") || s.includes("bodine")) return "bridget";
+  if (s.includes("locust") || s.includes("dungeon") || s.includes("meyers")) return "zach";
   return s;
 }
 
