@@ -8,6 +8,12 @@ export function formatMoney(value: number): string {
   });
 }
 
+export function formatTeam(team: string[]): string {
+  if (team.length <= 1) return team[0] ?? "";
+  if (team.length === 2) return `${team[0]} & ${team[1]}`;
+  return `${team.slice(0, -1).join(", ")} & ${team[team.length - 1]}`;
+}
+
 export function formatHours(value: number): string {
   if (Number.isInteger(value)) return String(value);
   return String(Math.round(value * 100) / 100);
