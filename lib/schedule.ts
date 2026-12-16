@@ -1,15 +1,14 @@
 import { cachedMiles, liveMiles, placeKey } from "./distance";
 import { prisma } from "./db";
+import { readLiveSchedule, type ScheduleRead } from "./google-schedule";
 import { manualFromRows, type SeedCleaner } from "./seed-model";
+import { samePlace } from "./sheet-jobs";
 import {
   FLAG_COPY,
   HOURLY_WAGE,
   OFFICE,
-  SCHEDULE_FROM,
-  SCHEDULE_TO,
   addDays,
   emptyGas,
-  generateJobs,
   nancyStops,
   remindersForWeek,
   rentalSchedule,
@@ -72,6 +71,9 @@ export type OwnerWeek = {
   stays: StayRow[];
   staff: Staff[];
   gasIncomplete: boolean;
+  syncedAt: string | null;
+  scheduleError: ScheduleRead["error"];
+  calendarWarning: boolean;
 };
 
 async function resolveMiles(from: string, to: string): Promise<number | null> {
@@ -208,14 +210,28 @@ function leahOnlyDates(jobs: ScheduleJob[], weekStart: string): string[] {
 }
 
 function flagsFor(jobs: ScheduleJob[]): Flag[] {
-  const sameDay = jobs
-    .filter((job) => job.sameDay)
-    .map((job) => ({ id: `same-${job.id}`, date: job.date, tone: "danger" as const, titleKey: "sameDay" as const }));
-  return [
-    ...sameDay,
-    { id: "malm", date: "2026-11-25", tone: "warning" as const, titleKey: "malm" as const },
-    { id: "thanksgiving", date: "2026-11-26", tone: "warning" as const, titleKey: "thanksgiving" as const },
-  ];
+  const flags: Flag[] = [];
+  for (const job of jobs) {
+    if (job.sameDay) flags.push({ id: `same-${job.id}`, date: job.date, tone: "danger", titleKey: "sameDay" });
+    if (job.cancelled) flags.push({ id: `cancelled-${job.id}`, date: job.date, tone: "warning", titleKey: "cancelled" });
+    else if (job.note && /\bmoved\b/i.test(job.note)) flags.push({ id: `moved-${job.id}`, date: job.date, tone: "warning", titleKey: "moved" });
+    else if (job.note && /\breplac/i.test(job.note)) flags.push({ id: `replaced-${job.id}`, date: job.date, tone: "warning", titleKey: "replaced" });
+  }
+  return flags;
+}
+
+function withClientReminders(jobs: ScheduleJob[], clients: ClientInput[]): ScheduleJob[] {
+  return jobs.map((job) => {
+    if (job.type !== "recurring" || job.cancelled) return job;
+    const client = clients.find((item) => samePlace(item.name, job.property));
+    if (!client?.reminderContact) return job;
+    return { ...job, clientId: client.id ?? null, reminderContact: client.reminderContact, reminders: true };
+  });
+}
+
+async function liveJobs(clients: ClientInput[]): Promise<ScheduleRead & { jobs: ScheduleJob[] }> {
+  const live = await readLiveSchedule();
+  return { ...live, jobs: withClientReminders(live.jobs, clients) };
 }
 
 const STAFF_ORDER = ["Leah", "Nancy", "Giselle"];
@@ -232,16 +248,9 @@ export async function loadOwnerWeek(weekStart: string): Promise<OwnerWeek> {
     note: stay.note,
     noCleaning: stay.noCleaning,
   }));
-  const allJobs = generateJobs({
-    clients: inputs.clients,
-    rentals: inputs.rentals,
-    stays,
-    manual: inputs.manual,
-    from: SCHEDULE_FROM,
-    to: SCHEDULE_TO,
-  });
+  const live = await liveJobs(inputs.clients);
   const weekEnd = addDays(weekStart, 6);
-  const jobs = allJobs.filter((job) => job.date >= weekStart && job.date <= weekEnd);
+  const jobs = live.jobs.filter((job) => job.date >= weekStart && job.date <= weekEnd);
   const lookup = await lookupFor(jobs);
   const gas = weekGas(jobs, weekStart, lookup);
   const nancyGas = gas.reimbursement;
@@ -271,48 +280,48 @@ export async function loadOwnerWeek(weekStart: string): Promise<OwnerWeek> {
     payments: inputs.payments,
     wages: wageTotals(inputs.payments),
     openItems: inputs.openItems,
-    flags: flagsFor(allJobs),
+    flags: flagsFor(jobs),
     stays,
     staff,
     gasIncomplete: gas.incomplete,
+    syncedAt: live.syncedAt,
+    scheduleError: live.error,
+    calendarWarning: live.calendarWarning,
   };
 }
 
-export async function loadCleanerWeek(cleanerName: string, weekStart: string): Promise<CleanerWeekView | null> {
+export type CleanerWeek = CleanerWeekView & {
+  syncedAt: string | null;
+  scheduleError: ScheduleRead["error"];
+  calendarWarning: boolean;
+};
+
+export async function loadCleanerWeek(cleanerName: string, weekStart: string): Promise<CleanerWeek | null> {
   const cleaner = await prisma.cleaner.findUnique({ where: { name: cleanerName } });
   if (!cleaner) return null;
-  const rawRentals = await prisma.rental.findMany();
   const inputs = await loadInputs();
-  const stays: StayInput[] = (await prisma.stay.findMany()).map((stay) => ({
-    rentalKey: rentalKeyFromStay(stay, rawRentals),
-    guest: stay.guest,
-    arrive: stay.arrive,
-    depart: stay.depart,
-    note: stay.note,
-    noCleaning: stay.noCleaning,
-  }));
-  const jobs = generateJobs({
-    clients: inputs.clients,
-    rentals: inputs.rentals,
-    stays,
-    manual: inputs.manual,
-    from: weekStart,
-    to: addDays(weekStart, 6),
-  });
+  const live = await liveJobs(inputs.clients);
+  const weekEnd = addDays(weekStart, 6);
+  const jobs = live.jobs.filter((job) => job.date >= weekStart && job.date <= weekEnd);
   let gas = emptyGas();
   if (cleaner.gasReimbursement) {
     gas = weekGas(jobs, weekStart, await lookupFor(jobs), OFFICE, 0.5, cleaner.name);
   }
-  return toCleanerView(
-    jobs,
-    cleaner.name,
-    weekStart,
-    gas,
-    HOURLY_WAGE,
-    cleaner.paidVia,
-    !cleaner.paidWages,
-    cleaner.gasReimbursement,
-  );
+  return {
+    ...toCleanerView(
+      jobs,
+      cleaner.name,
+      weekStart,
+      gas,
+      HOURLY_WAGE,
+      cleaner.paidVia,
+      !cleaner.paidWages,
+      cleaner.gasReimbursement,
+    ),
+    syncedAt: live.syncedAt,
+    scheduleError: live.error,
+    calendarWarning: live.calendarWarning,
+  };
 }
 
 export type { SeedCleaner, WeekLetter };

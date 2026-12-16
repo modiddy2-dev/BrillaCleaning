@@ -1,4 +1,4 @@
-const CACHE = "brilla-shell-v1";
+const CACHE = "brilla-shell-v2";
 const SHELL = ["/", "/owner/login", "/cleaner/login", "/manifest.webmanifest", "/owner.webmanifest", "/cleaner.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {
@@ -25,6 +25,11 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
+  // Schedule pages are read fresh. Do not keep a copy for later.
+  if (url.pathname.startsWith("/owner") || url.pathname.startsWith("/cleaner")) {
+    event.respondWith(fetch(request));
+    return;
+  }
 
   event.respondWith(
     fetch(request)

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { formatHours, formatMoney } from "@/lib/format";
+import { ScheduleSync } from "@/components/ScheduleSync";
+import { formatHours, formatMoney, formatTeam } from "@/lib/format";
 import { copy, frequencyLabel, typeLabel } from "@/lib/i18n";
 import {
   FLAG_COPY,
@@ -15,7 +16,7 @@ import {
   type Lang,
 } from "@/lib/rules";
 import type { OwnerWeek } from "@/lib/schedule";
-import { ClientForm, JobForm, PaymentForm, SkipButton, StayForm } from "./Editors";
+import { ClientForm, PaymentForm, StayForm } from "./Editors";
 
 const TABS = ["overview", "jobs", "pay", "wages", "reminders", "rentals", "flags", "clients"] as const;
 export type OwnerTab = (typeof TABS)[number];
@@ -28,6 +29,14 @@ function href(week: string, tab: OwnerTab) {
   return `/owner?week=${week}&tab=${tab}`;
 }
 
+function redactPrivate(note: string): string {
+  return note
+    .replace(/\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/g, "")
+    .replace(/\b(?:door\s*code|wifi(?:\s*password)?|password|pin)\s*[:#-]?\s*\S+/gi, "")
+    .replace(/[ ]{2,}/g, " ")
+    .trim();
+}
+
 function moneyOrDash(value: number | null): string {
   return value == null ? "—" : formatMoney(value);
 }
@@ -38,6 +47,7 @@ export function Dashboard({ data, lang, tab }: { data: OwnerWeek; lang: Lang; ta
   const current = mondayOf(todayChicago());
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-4 sm:px-6">
+      <ScheduleSync syncedAt={data.syncedAt} error={data.scheduleError} calendarWarning={data.calendarWarning} lang={lang} text={text} />
       <div className="flex items-center justify-between gap-2">
         <Link href={href(addDays(data.weekStart, -7), tab)} className="inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-xl border border-dark-border bg-dark-elevated px-3 text-lg text-slate-200" aria-label={text.prev}>←</Link>
         <div className="min-w-0 flex-1 text-center">
@@ -118,8 +128,12 @@ function Overview({ data, lang }: { data: OwnerWeek; lang: Lang }) {
                     <div key={job.id} className={`rounded-xl border p-2 text-sm ${cardTone(job.sameDay, job.unconfirmed, job.type)}`}>
                       <p className="font-semibold text-white">{job.property}</p>
                       <p className="font-mono text-xs text-slate-300">{formatTimeRange(job.start, job.end)}</p>
-                      <p className="text-xs text-slate-400">{job.team.join(", ")}</p>
+                      <p className="text-xs text-slate-400">{formatTeam(job.team)}</p>
+                      {job.price != null ? <p className="font-mono text-xs text-brand-100">{formatMoney(job.price)}</p> : null}
                       {job.sameDay ? <p className="mt-1 text-[10px] font-bold uppercase text-rose-200">{text.sameDay}</p> : null}
+                      {job.cancelled ? <p className="mt-1 text-[10px] font-bold uppercase text-amber-200">{text.cancelled}</p> : null}
+                      {!job.cancelled && job.note && /\bmoved\b/i.test(job.note) ? <p className="mt-1 text-[10px] font-bold uppercase text-amber-200">{text.moved}</p> : null}
+                      {!job.cancelled && job.note && /\breplac/i.test(job.note) ? <p className="mt-1 text-[10px] font-bold uppercase text-amber-200">{text.replaced}</p> : null}
                       {job.unconfirmed ? <p className="mt-1 text-[10px] font-bold uppercase text-amber-200">{text.unconfirmed}</p> : null}
                     </div>
                   ))}
@@ -147,10 +161,7 @@ function Jobs({ data, lang }: { data: OwnerWeek; lang: Lang }) {
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-serif text-2xl text-white">{text.jobs}</h2>
       </div>
-      <details className="rounded-2xl border border-dark-border bg-dark-elevated p-4">
-        <summary className="cursor-pointer text-sm font-semibold text-brand-400">{text.addJob}</summary>
-        <div className="mt-4"><JobForm text={text} /></div>
-      </details>
+      <p className="text-sm text-slate-400">{text.sheetSource}</p>
       <div className="space-y-3">
         {data.jobs.map((job) => {
           const labor = jobLabor(job);
@@ -160,14 +171,13 @@ function Jobs({ data, lang }: { data: OwnerWeek; lang: Lang }) {
               <p className="text-xs uppercase tracking-wide text-brand-400">{formatDay(job.date, lang)} · {formatTimeRange(job.start, job.end)}</p>
               <h3 className="text-lg font-semibold text-white">{job.property}</h3>
               <p className="break-words text-sm text-slate-300">{job.address}</p>
-              <p className="text-sm text-slate-400">{job.team.join(", ")} · {typeLabel(job.type, lang)}</p>
-              {job.note ? <p className="mt-1 text-sm text-slate-400">{job.note}</p> : null}
+              <p className="text-sm text-slate-400">{formatTeam(job.team)} · {typeLabel(job.type, lang)}</p>
+              {job.cancelled ? <p className="mt-1 text-xs font-bold uppercase text-amber-200">{text.cancelled}</p> : null}
+              {!job.cancelled && job.note && /\bmoved\b/i.test(job.note) ? <p className="mt-1 text-xs font-bold uppercase text-amber-200">{text.moved}</p> : null}
+              {!job.cancelled && job.note && /\breplac/i.test(job.note) ? <p className="mt-1 text-xs font-bold uppercase text-amber-200">{text.replaced}</p> : null}
+              {job.note ? <p className="mt-1 text-sm text-slate-400">{redactPrivate(job.note)}</p> : null}
               {isMondayTerritoryJob(job) ? <p className="mt-1 text-sm text-brand-100">{text.territoryPay.replaceAll("{wage}", formatMoney(SOUTHRIDGE_MONDAY_WAGE))}</p> : null}
               <p className="mt-2 font-mono text-sm text-white">{text.cols[6]} {priced ? formatMoney(job.price ?? 0) : "—"} · {text.cols[7]} {priced ? formatMoney(labor) : "—"} · {text.cols[8]} {priced ? formatMoney((job.price ?? 0) - labor) : "—"}</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <details className="rounded-xl border border-dark-border px-3 py-2"><summary className="cursor-pointer text-xs font-semibold text-slate-200">{text.editJob}</summary><div className="mt-3"><JobForm text={text} job={job} /></div></details>
-                <SkipButton text={text} job={job} />
-              </div>
             </article>
           );
         })}
@@ -344,7 +354,7 @@ function Rentals({ data, lang }: { data: OwnerWeek; lang: Lang }) {
 
 function Flags({ data, lang }: { data: OwnerWeek; lang: Lang }) {
   const text = copy(lang);
-  const label = { sameDay: text.sameDay, malm: text.changed, thanksgiving: text.unconfirmed };
+  const label = { sameDay: text.sameDay, malm: text.changed, thanksgiving: text.unconfirmed, moved: text.moved, replaced: text.replaced, cancelled: text.cancelled };
   return (
     <section className="space-y-4">
       <h2 className="font-serif text-2xl text-white">{text.flags}</h2>

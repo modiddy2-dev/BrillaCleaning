@@ -1,14 +1,17 @@
 import type { ReactNode } from "react";
+import { ScheduleSync } from "@/components/ScheduleSync";
 import { formatHours, formatMoney } from "@/lib/format";
 import { copy, typeLabel } from "@/lib/i18n";
-import { addDays, formatDay, formatTimeRange, isMondayTerritoryJob, type CleanerWeekView, type Lang } from "@/lib/rules";
+import type { CleanerWeek } from "@/lib/schedule";
+import { addDays, formatDay, formatTimeRange, isMondayTerritoryJob, type Lang } from "@/lib/rules";
 
-export function CleanerBoard({ view, lang, afterGlance }: { view: CleanerWeekView; lang: Lang; afterGlance?: ReactNode }) {
+export function CleanerBoard({ view, lang, afterGlance }: { view: CleanerWeek; lang: Lang; afterGlance?: ReactNode }) {
   const text = copy(lang);
   const pay = view.pay;
   const payLabel = pay.ownerNoWage ? text.ownerNoWage : formatMoney(pay.total);
   return (
     <div className="mx-auto w-full max-w-lg space-y-4 px-4 py-4">
+      <ScheduleSync syncedAt={view.syncedAt} error={view.scheduleError} calendarWarning={view.calendarWarning} lang={lang} text={text} />
       <section className="rounded-3xl border border-dark-border p-4 glass-panel">
         <p className="text-sm font-bold uppercase tracking-wide text-brand-400">{view.cleaner}</p>
         <p className="mt-1 text-sm text-slate-400">{formatDay(view.weekStart, lang)} – {formatDay(addDays(view.weekStart, 6), lang)}</p>
@@ -28,7 +31,7 @@ export function CleanerBoard({ view, lang, afterGlance }: { view: CleanerWeekVie
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold uppercase tracking-wide text-brand-400">{formatDay(job.date, lang)}</p>
-              {job.sameDay ? <Badge tone="danger">{text.sameDay}</Badge> : job.type === "turnover" ? <Badge>{text.turnover}</Badge> : null}
+              {job.sameDay ? <Badge tone="danger">{text.sameDay}</Badge> : job.moved ? <Badge>{text.moved}</Badge> : job.type === "turnover" ? <Badge>{text.turnover}</Badge> : null}
             </div>
             <h2 className="mt-2 text-xl font-semibold leading-tight text-white">{job.property}</h2>
             <p className="mt-1 font-mono text-lg text-brand-100">{formatTimeRange(job.start, job.end)}</p>

@@ -72,7 +72,10 @@ export type ScheduleJob = {
   reminders: boolean;
   clientId: string | null;
   rentalKey: string | null;
-  source: "generated" | "manual";
+  /** Sheet columns K–M when those cells have numbers. Absent means use the wage rules. */
+  payByCleaner?: Partial<Record<"Leah" | "Nancy" | "Giselle", number>>;
+  calendarEventId?: string | null;
+  source: "generated" | "manual" | "sheet" | "calendar";
 };
 
 export type MilesLookup = (from: string, to: string) => number | null;
@@ -194,18 +197,20 @@ export function isMondayTerritoryJob(job: { property: string; date: string; star
 }
 
 export function cleanerJobWage(
-  job: Pick<ScheduleJob, "start" | "end" | "team" | "cancelled" | "property" | "date" | "rentalKey">,
+  job: Pick<ScheduleJob, "start" | "end" | "team" | "cancelled" | "property" | "date" | "rentalKey" | "payByCleaner">,
   name: string,
   wage = HOURLY_WAGE,
   unpaid: readonly string[] = UNPAID_CLEANERS,
 ): number {
   if (job.cancelled || !job.team.includes(name) || unpaid.includes(name)) return 0;
+  const recorded = job.payByCleaner?.[name as "Leah" | "Nancy" | "Giselle"];
+  if (typeof recorded === "number" && Number.isFinite(recorded)) return roundMoney(recorded);
   if (isMondayTerritoryJob(job)) return SOUTHRIDGE_MONDAY_WAGE;
   return durationHours(job.start, job.end) * wage;
 }
 
 export function jobLabor(
-  job: Pick<ScheduleJob, "start" | "end" | "team" | "cancelled" | "property" | "date" | "rentalKey">,
+  job: Pick<ScheduleJob, "start" | "end" | "team" | "cancelled" | "property" | "date" | "rentalKey" | "payByCleaner">,
   wage = HOURLY_WAGE,
   unpaid: readonly string[] = UNPAID_CLEANERS,
 ): number {
@@ -704,6 +709,7 @@ export type CleanerJobView = {
   type: JobType;
   note: string | null;
   sameDay: boolean;
+  moved: boolean;
 };
 
 export type CleanerWeekView = {
@@ -789,8 +795,9 @@ export function toCleanerView(
       address: job.address,
       teammates: job.team.filter((name) => name !== cleaner),
       type: job.type,
-      note: job.note,
+      note: job.source === "sheet" || job.source === "calendar" ? null : job.note,
       sameDay: job.sameDay,
+      moved: /\bmoved\b/i.test(job.note ?? ""),
     })),
   };
   if (ownerNoWage) {
@@ -842,5 +849,17 @@ export const FLAG_COPY = {
   thanksgiving: {
     en: { title: "Thanksgiving: Beacon Hill + Beth's", detail: "Still on the calendar; waiting for Gabriel to confirm." },
     es: { title: "Acción de Gracias: Beacon Hill y Beth", detail: "Siguen en el calendario; falta la confirmación de Gabriel." },
+  },
+  moved: {
+    en: { title: "Visit moved on the sheet", detail: "This row was edited in place. The date and time here are the sheet's, even if the calendar still has the old slot." },
+    es: { title: "Visita movida en la hoja", detail: "Esta fila se editó en su lugar. La fecha y la hora son las de la hoja, aunque el calendario siga con el horario anterior." },
+  },
+  replaced: {
+    en: { title: "Visit replaced on the sheet", detail: "The sheet says this visit replaced another. The row here is the one that counts." },
+    es: { title: "Visita reemplazada en la hoja", detail: "La hoja dice que esta visita reemplazó a otra. Esta fila es la que cuenta." },
+  },
+  cancelled: {
+    en: { title: "Visit cancelled on the sheet", detail: "The sheet says this visit was cancelled. It stays visible and is left out of pay." },
+    es: { title: "Visita cancelada en la hoja", detail: "La hoja dice que esta visita se canceló. Sigue visible y no entra en el pago." },
   },
 } as const;
