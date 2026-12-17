@@ -74,6 +74,10 @@ export type ScheduleJob = {
   rentalKey: string | null;
   /** Sheet columns K–M when those cells have numbers. Absent means use the wage rules. */
   payByCleaner?: Partial<Record<"Leah" | "Nancy" | "Giselle", number>>;
+  /** Sheet tip_total, or the sum of the per-cleaner tip cells when the total is blank. */
+  tipTotal?: number | null;
+  /** Sheet tip_leah / tip_nancy / tip_giselle. Absent means the total was not split. */
+  tipByCleaner?: Partial<Record<"Leah" | "Nancy" | "Giselle", number>>;
   calendarEventId?: string | null;
   source: "generated" | "manual" | "sheet" | "calendar";
 };
@@ -255,6 +259,27 @@ export function cleanerJobWage(
   return durationHours(job.start, job.end) * wage;
 }
 
+/** A tip amount to show. $0 and blank stay hidden. */
+export function visibleTip(amount: number | null | undefined): number | null {
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) return null;
+  return roundMoney(amount);
+}
+
+/** Pass-through tip on a job. Does not invent a split and does not count as labor. */
+export function jobTip(job: Pick<ScheduleJob, "cancelled" | "tipTotal">): number {
+  if (job.cancelled) return 0;
+  return visibleTip(job.tipTotal) ?? 0;
+}
+
+/** This cleaner's own tip. A total with no per-cleaner cells is not divided up. */
+export function cleanerJobTip(
+  job: Pick<ScheduleJob, "cancelled" | "team" | "tipByCleaner">,
+  name: string,
+): number {
+  if (job.cancelled || !job.team.includes(name)) return 0;
+  return visibleTip(job.tipByCleaner?.[name as "Leah" | "Nancy" | "Giselle"]) ?? 0;
+}
+
 export function jobLabor(
   job: Pick<ScheduleJob, "start" | "end" | "team" | "cancelled" | "property" | "date" | "rentalKey" | "payByCleaner">,
   wage = HOURLY_WAGE,
@@ -275,6 +300,8 @@ export type WeekMetrics = {
   rentalTurnovers: number;
   revenue: number;
   labor: number;
+  /** Client tips passed through to cleaners. Not part of labor or profit. */
+  tips: number;
   profit: number;
   nancyGas: number;
   profitAfterGas: number;
@@ -286,6 +313,7 @@ export function weekMetrics(jobs: ScheduleJob[], nancyGas: number, wage = HOURLY
   const priced = active.filter((job) => job.price != null);
   const revenue = priced.reduce((sum, job) => sum + (job.price ?? 0), 0);
   const labor = active.reduce((sum, job) => sum + jobLabor(job, wage, unpaid), 0);
+  const tips = active.reduce((sum, job) => sum + jobTip(job), 0);
   const cleanerHours = active.reduce((sum, job) => sum + durationHours(job.start, job.end) * job.team.length, 0);
   const paidHours = active.reduce((sum, job) => sum + durationHours(job.start, job.end) * paidTeam(job.team, unpaid).length, 0);
   const profit = revenue - labor;
@@ -296,6 +324,7 @@ export function weekMetrics(jobs: ScheduleJob[], nancyGas: number, wage = HOURLY
     rentalTurnovers: active.filter((job) => job.type === "turnover").length,
     revenue: roundMoney(revenue),
     labor: roundMoney(labor),
+    tips: roundMoney(tips),
     profit: roundMoney(profit),
     nancyGas: roundMoney(nancyGas),
     profitAfterGas: roundMoney(profit - nancyGas),
@@ -312,6 +341,7 @@ export type CleanerPayLine = {
   name: string;
   hours: number;
   wages: number | null;
+  tips: number;
   gas: number | null;
   total: number | null;
   via: string;
@@ -323,11 +353,21 @@ export function weekPay(
   nancyGas: number,
   cleaners: Array<{ name: string; paidWages: boolean; paidVia: string | null; gasReimbursement: boolean }>,
   wage = HOURLY_WAGE,
-): { lines: CleanerPayLine[]; totalWages: number; totalGas: number; total: number } {
+): { lines: CleanerPayLine[]; totalWages: number; totalTips: number; totalGas: number; total: number } {
   const lines = cleaners.map((cleaner) => {
     const hours = hoursFor(jobs, cleaner.name);
+    const tips = roundMoney(jobs.reduce((sum, job) => sum + cleanerJobTip(job, cleaner.name), 0));
     if (!cleaner.paidWages) {
-      return { name: cleaner.name, hours, wages: null, gas: null, total: null, via: "Owner", ownerNoWage: true };
+      return {
+        name: cleaner.name,
+        hours,
+        wages: null,
+        tips,
+        gas: null,
+        total: tips > 0 ? tips : null,
+        via: "Owner",
+        ownerNoWage: true,
+      };
     }
     const wages = roundMoney(jobs.reduce((sum, job) => sum + cleanerJobWage(job, cleaner.name, wage), 0));
     const gas = cleaner.gasReimbursement ? roundMoney(nancyGas) : 0;
@@ -335,16 +375,18 @@ export function weekPay(
       name: cleaner.name,
       hours,
       wages,
+      tips,
       gas,
-      total: roundMoney(wages + gas),
+      total: roundMoney(wages + tips + gas),
       via: cleaner.paidVia ?? "",
       ownerNoWage: false,
     };
   });
   const paid = lines.filter((line) => !line.ownerNoWage);
   const totalWages = roundMoney(paid.reduce((sum, line) => sum + (line.wages ?? 0), 0));
+  const totalTips = roundMoney(lines.reduce((sum, line) => sum + line.tips, 0));
   const totalGas = roundMoney(paid.reduce((sum, line) => sum + (line.gas ?? 0), 0));
-  return { lines, totalWages, totalGas, total: roundMoney(totalWages + totalGas) };
+  return { lines, totalWages, totalTips, totalGas, total: roundMoney(totalWages + totalTips + totalGas) };
 }
 
 export type PaymentInput = { payee: string; via: string; amount: number };
@@ -758,6 +800,10 @@ export type CleanerJobView = {
   note: string | null;
   sameDay: boolean;
   moved: boolean;
+  /** Her sheet wage for this job. Giselle stays at 0. */
+  pay: number;
+  /** Her own tip. 0 when the cell is blank or zero. */
+  tip: number;
 };
 
 export type CleanerWeekView = {
@@ -768,12 +814,13 @@ export type CleanerWeekView = {
   jobs: CleanerJobView[];
   estimateNote: boolean;
   pay:
-    | { ownerNoWage: true }
+    | { ownerNoWage: true; tips?: number; total?: number }
     | {
         ownerNoWage: false;
         paidVia: string;
-        days: Array<{ date: string; hours: number; wages: number; gas: number; total: number }>;
+        days: Array<{ date: string; hours: number; wages: number; tips: number; gas: number; total: number }>;
         wages: number;
+        tips: number;
         gas: number;
         total: number;
       };
@@ -846,10 +893,16 @@ export function toCleanerView(
       note: job.source === "sheet" || job.source === "calendar" ? null : job.note,
       sameDay: job.sameDay,
       moved: /\bmoved\b/i.test(job.note ?? ""),
+      pay: ownerNoWage ? 0 : cleanerJobWage(job, cleaner, wage),
+      tip: cleanerJobTip(job, cleaner),
     })),
   };
+  const tipSum = roundMoney(mine.reduce((sum, job) => sum + cleanerJobTip(job, cleaner), 0));
   if (ownerNoWage) {
-    const view: CleanerWeekView = { ...base, pay: { ownerNoWage: true } };
+    const view: CleanerWeekView = {
+      ...base,
+      pay: tipSum > 0 ? { ownerNoWage: true, tips: tipSum, total: tipSum } : { ownerNoWage: true },
+    };
     assertCleanerPayload(view);
     return view;
   }
@@ -857,22 +910,33 @@ export function toCleanerView(
   const gasByDate = new Map(gasSource.days.map((day) => [day.date, day.reimbursement ?? 0]));
   const hoursByDate = new Map<string, number>();
   const wagesByDate = new Map<string, number>();
+  const tipsByDate = new Map<string, number>();
   for (const job of mine) {
     hoursByDate.set(job.date, (hoursByDate.get(job.date) ?? 0) + durationHours(job.start, job.end));
     wagesByDate.set(job.date, (wagesByDate.get(job.date) ?? 0) + cleanerJobWage(job, cleaner, wage));
+    tipsByDate.set(job.date, (tipsByDate.get(job.date) ?? 0) + cleanerJobTip(job, cleaner));
   }
   const days = [...hoursByDate.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([date, dayHours]) => {
       const dayGas = gasByDate.has(date) ? roundMoney(gasByDate.get(date) ?? 0) : 0;
       const wages = roundMoney(wagesByDate.get(date) ?? 0);
-      return { date, hours: dayHours, wages, gas: dayGas, total: roundMoney(wages + dayGas) };
+      const tips = roundMoney(tipsByDate.get(date) ?? 0);
+      return { date, hours: dayHours, wages, tips, gas: dayGas, total: roundMoney(wages + tips + dayGas) };
     });
   const wagesSum = roundMoney(days.reduce((sum, day) => sum + day.wages, 0));
   const gasSum = roundMoney(days.reduce((sum, day) => sum + day.gas, 0));
   const view: CleanerWeekView = {
     ...base,
-    pay: { ownerNoWage: false, paidVia: paidVia ?? "", days, wages: wagesSum, gas: gasSum, total: roundMoney(wagesSum + gasSum) },
+    pay: {
+      ownerNoWage: false,
+      paidVia: paidVia ?? "",
+      days,
+      wages: wagesSum,
+      tips: tipSum,
+      gas: gasSum,
+      total: roundMoney(wagesSum + tipSum + gasSum),
+    },
   };
   assertCleanerPayload(view);
   return view;
