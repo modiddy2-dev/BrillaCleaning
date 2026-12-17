@@ -35,6 +35,8 @@ export const KNOWN_LEG_MILES: Record<string, number> = {
   "aranzatxa|office": 3.3,
   "bridget|aranzatxa": 2.3,
   "aranzatxa|bridget": 2.3,
+  "aranzatxa|airbnb": 3.1,
+  "airbnb|aranzatxa": 3.1,
   "office|zach": 0.1,
   "zach|office": 0.2,
   "mccoy|airbnb": 4.1,

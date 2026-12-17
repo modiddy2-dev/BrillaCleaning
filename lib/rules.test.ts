@@ -161,6 +161,41 @@ describe("cadence, rentals, and exceptions", () => {
     expect(weekGas([onlyAirbnb, withHouse], "2026-11-02", cachedMiles, OFFICE).reimbursement).toBeGreaterThan(0);
   });
 
+  it("pays Nancy for the Dec 18 route through Aranzatxa and the Airbnb", () => {
+    const sample = weekJobs("2026-11-02").find((job) => job.property === "McCoy");
+    expect(sample).toBeTruthy();
+    const stop = (id: string, start: string, property: string, address: string): ScheduleJob => ({
+      ...sample!,
+      id,
+      date: "2026-12-18",
+      start,
+      property,
+      address,
+      team: ["Giselle", "Leah", "Nancy"],
+    });
+    const jobs = [
+      stop("bridget", "09:00", "Bridget Bodine", "3178 Caroline Ct"),
+      stop("aranzatxa", "11:15", "Aranzatxa", "1872 Carter Ct, Dubuque, IA"),
+      stop("airbnb", "13:15", "Airbnb", "330 W 5th St, Dubuque, IA"),
+    ];
+    const gas = weekGas(jobs, "2026-12-14", cachedMiles, OFFICE);
+    expect(gas.incomplete).toBe(false);
+    expect(gas.days).toEqual([
+      expect.objectContaining({
+        date: "2026-12-18",
+        miles: 10.5,
+        reimbursement: 5.25,
+        legs: [
+          { from: "Office", to: "Bridget Bodine", miles: 4.9 },
+          { from: "Bridget Bodine", to: "Aranzatxa", miles: 2.3 },
+          { from: "Aranzatxa", to: "The Dubuque House", miles: 3.1 },
+          { from: "The Dubuque House", to: "Office", miles: 0.2 },
+        ],
+      }),
+    ]);
+    expect(cachedMiles("1872 Carter Ct, Dubuque, IA", "330 W 5th St, Dubuque, IA")).toBe(3.1);
+  });
+
   it("schedules Southridge every Monday at 9–1 and pays Leah and Nancy $60 each", () => {
     const withCheckout = weekJobs("2026-11-02").find((job) => job.property.startsWith("Southridge"));
     expect(withCheckout).toMatchObject({ start: "09:00", end: "13:00", team: ["Leah", "Nancy"], price: 225, type: "turnover" });
