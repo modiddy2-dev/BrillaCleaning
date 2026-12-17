@@ -21,6 +21,9 @@ import {
   weekLetter,
   weekMetrics,
   weekPay,
+  cleanerJobTip,
+  jobTip,
+  visibleTip,
   type ScheduleJob,
 } from "./rules";
 
@@ -279,5 +282,41 @@ describe("cleaner privacy", () => {
     expect(text).not.toContain("Venmo");
     expect(text).not.toContain("Cash App");
     expect(text).not.toMatch(/\$\d/);
+  });
+
+  it("adds her tip to weekly pay and hides a zero tip", () => {
+    const jobs = weekJobs("2026-11-02").map((job) =>
+      job.property === "McCoy"
+        ? { ...job, tipTotal: 30, tipByCleaner: { Leah: 15, Nancy: 15 } }
+        : job.property === "Hiawatha"
+          ? { ...job, tipTotal: 0, tipByCleaner: { Leah: 0, Nancy: 0 } }
+          : job,
+    );
+    const metrics = weekMetrics(jobs, 0);
+    expect(metrics.tips).toBe(30);
+    expect(metrics.labor).toBe(weekMetrics(weekJobs("2026-11-02"), 0).labor);
+    expect(metrics.profit).toBe(metrics.revenue - metrics.labor);
+    const pay = weekPay(jobs, 43.15, cleaners);
+    expect(pay.totalTips).toBe(30);
+    expect(pay.lines.find((line) => line.name === "Leah")?.wages).toBe(275);
+    expect(pay.lines.find((line) => line.name === "Leah")?.tips).toBe(15);
+    expect(pay.lines.find((line) => line.name === "Leah")?.total).toBe(290);
+    expect(pay.lines.find((line) => line.name === "Nancy")?.tips).toBe(15);
+    expect(pay.total).toBe(558.15 + 30);
+    const leah = toCleanerView(jobs, "Leah", "2026-11-02", gas, 15, "Venmo", false, false);
+    const mccoy = leah.jobs.find((job) => job.property === "McCoy");
+    const hiawatha = leah.jobs.find((job) => job.property === "Hiawatha");
+    expect(mccoy).toMatchObject({ pay: 60, tip: 15 });
+    expect(hiawatha).toMatchObject({ pay: 30, tip: 0 });
+    expect(visibleTip(hiawatha?.tip)).toBeNull();
+    expect(visibleTip(mccoy?.tip)).toBe(15);
+    expect(leah.pay).toMatchObject({ tips: 15, wages: 275, total: 290 });
+    expect(JSON.stringify(leah)).not.toContain("\"Nancy\":15");
+    const nancy = toCleanerView(jobs, "Nancy", "2026-11-02", gas, 15, "Cash App", false, true);
+    expect(nancy.jobs.find((job) => job.property === "McCoy")).toMatchObject({ pay: 60, tip: 15 });
+    expect(JSON.stringify(nancy)).not.toContain("\"Leah\":15");
+    const onlyTotal = { ...jobs[0], tipTotal: 40, tipByCleaner: undefined, team: ["Leah"] };
+    expect(jobTip(onlyTotal)).toBe(40);
+    expect(cleanerJobTip(onlyTotal, "Leah")).toBe(0);
   });
 });

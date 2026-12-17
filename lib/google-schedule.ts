@@ -7,7 +7,7 @@ export const JOBS_SPREADSHEET_ID = process.env.GOOGLE_SHEETS_SPREADSHEET_ID || "
 export const BRILLA_CALENDAR_ID =
   process.env.GOOGLE_CALENDAR_ID || "mozenarealtygroup.com_6j5bdeppqb5irrhp7ogqq1luo8@group.calendar.google.com";
 
-const SHEET_RANGE = "jobs!A:Q";
+const SHEET_RANGE = "jobs!A:Z";
 const READONLY_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/calendar.readonly";
 
 export class MissingGoogleAuthError extends Error {
@@ -164,7 +164,7 @@ async function readCalendar(token: string): Promise<CalendarEventInput[]> {
   return events;
 }
 
-/** Full jobs!A:Q read, then the calendar. Nothing is memoized. The sheet wins on conflict. */
+/** Full jobs!A:Z read, then the calendar. Nothing is memoized. The sheet wins on conflict. */
 export async function readLiveSchedule(): Promise<ScheduleRead> {
   try {
     const token = await accessToken();

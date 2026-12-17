@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanerJobWage, dayOfWeekSun0 } from "./rules";
+import { cleanerJobTip, cleanerJobWage, dayOfWeekSun0, jobTip, visibleTip } from "./rules";
 import { jobsFromSheetValues, mergeCalendar, parseSheetDate, rowCancelled } from "./sheet-jobs";
 
 const HEADERS = [
@@ -20,6 +20,10 @@ const HEADERS = [
   "start",
   "weekday",
   "date",
+  "tip_total",
+  "tip_leah",
+  "tip_nancy",
+  "tip_giselle",
 ];
 
 function grid(records: Array<Record<string, unknown>>): unknown[][] {
@@ -321,5 +325,30 @@ describe("jobs sheet", () => {
     expect(cleanerJobWage(by("2026-12-13", "Airbnb"), "Nancy")).toBe(35);
     expect(cleanerJobWage(by("2026-11-11", "Airbnb"), "Leah")).toBe(17.5);
     expect(cleanerJobWage(by("2026-11-11", "Airbnb"), "Nancy")).toBe(17.5);
+  });
+
+  it("reads tips by header and does not invent a split", () => {
+    const jobs = jobsFromSheetValues(
+      grid([
+        { date: "2026-12-17", start: "09:00", end: "11:00", client_name: "Melrose", team: "Leah & Nancy", pay_leah: 30, pay_nancy: 30, tip_total: 30, tip_leah: 15, tip_nancy: 15 },
+        { date: "2026-12-16", start: "11:15", end: "13:15", client_name: "Terry & Angie", team: "Leah & Nancy", pay_leah: 30, pay_nancy: 30, tip_leah: 30, tip_nancy: 30 },
+        { date: "2026-12-18", start: "13:15", end: "15:15", client_name: "Airbnb", team: "Leah", pay_leah: 35, tip_total: 40 },
+        { date: "2026-12-17", start: "11:15", end: "13:15", client_name: "Shady Oaks", team: "Leah & Nancy", pay_leah: 30, pay_nancy: 30, tip_total: 0 },
+      ]),
+    );
+    const by = (date: string, property: string) => jobs.find((job) => job.date === date && job.property === property)!;
+    expect(by("2026-12-17", "Melrose")).toMatchObject({ tipTotal: 30, tipByCleaner: { Leah: 15, Nancy: 15 } });
+    expect(jobTip(by("2026-12-17", "Melrose"))).toBe(30);
+    expect(cleanerJobTip(by("2026-12-17", "Melrose"), "Leah")).toBe(15);
+    expect(cleanerJobTip(by("2026-12-17", "Melrose"), "Nancy")).toBe(15);
+    expect(cleanerJobTip(by("2026-12-17", "Melrose"), "Giselle")).toBe(0);
+    expect(by("2026-12-16", "Terry & Angie").tipTotal).toBe(60);
+    expect(cleanerJobWage(by("2026-12-17", "Melrose"), "Leah")).toBe(30);
+    expect(by("2026-12-18", "Airbnb")).toMatchObject({ tipTotal: 40 });
+    expect(by("2026-12-18", "Airbnb").tipByCleaner).toBeUndefined();
+    expect(cleanerJobTip(by("2026-12-18", "Airbnb"), "Leah")).toBe(0);
+    expect(visibleTip(0)).toBeNull();
+    expect(visibleTip(null)).toBeNull();
+    expect(jobTip(by("2026-12-17", "Shady Oaks"))).toBe(0);
   });
 });

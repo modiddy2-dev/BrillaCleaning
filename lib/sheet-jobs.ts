@@ -1,4 +1,4 @@
-import { fromMinutes, knownClientPrice, toMinutes, type JobType, type ScheduleJob } from "./rules";
+import { fromMinutes, knownClientPrice, roundMoney, toMinutes, type JobType, type ScheduleJob } from "./rules";
 
 /**
  * One row of the jobs tab, keyed by header name. Dates may be YYYY-MM-DD or a
@@ -51,6 +51,14 @@ const HEADER_ALIASES: Record<string, string> = {
   google_calendar_event_id: "event_id",
   notes: "notes",
   note: "notes",
+  tip_total: "tip_total",
+  tips: "tip_total",
+  tip_leah: "tip_leah",
+  leah_tip: "tip_leah",
+  tip_nancy: "tip_nancy",
+  nancy_tip: "tip_nancy",
+  tip_giselle: "tip_giselle",
+  giselle_tip: "tip_giselle",
 };
 
 export class SheetShapeError extends Error {
@@ -230,6 +238,17 @@ export function jobsFromSheetValues(rows: unknown[][]): ScheduleJob[] {
     if (nancy != null) payByCleaner.Nancy = nancy;
     if (giselle != null) payByCleaner.Giselle = giselle;
 
+    const tipByCleaner: NonNullable<ScheduleJob["tipByCleaner"]> = {};
+    const tipLeah = parseNumber(readCell(row, index, "tip_leah"));
+    const tipNancy = parseNumber(readCell(row, index, "tip_nancy"));
+    const tipGiselle = parseNumber(readCell(row, index, "tip_giselle"));
+    if (tipLeah != null) tipByCleaner.Leah = tipLeah;
+    if (tipNancy != null) tipByCleaner.Nancy = tipNancy;
+    if (tipGiselle != null) tipByCleaner.Giselle = tipGiselle;
+    const recordedTip = parseNumber(readCell(row, index, "tip_total"));
+    const splitTip = Object.values(tipByCleaner).reduce((sum, amount) => sum + amount, 0);
+    const tipTotal = recordedTip != null ? roundMoney(recordedTip) : Object.keys(tipByCleaner).length ? roundMoney(splitTip) : null;
+
     const kind = classify(client || "Job", note, address);
     const baseId = eventId
       ? `evt:${eventId}`
@@ -261,6 +280,8 @@ export function jobsFromSheetValues(rows: unknown[][]): ScheduleJob[] {
       clientId: null,
       rentalKey: kind.rentalKey,
       payByCleaner: Object.keys(payByCleaner).length ? payByCleaner : undefined,
+      tipTotal,
+      tipByCleaner: Object.keys(tipByCleaner).length ? tipByCleaner : undefined,
       calendarEventId: eventId || null,
       source: "sheet",
     });

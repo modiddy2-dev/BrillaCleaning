@@ -11,7 +11,9 @@ import {
   SOUTHRIDGE_MONDAY_WAGE,
   isMondayTerritoryJob,
   jobLabor,
+  jobTip,
   paidTeam,
+  visibleTip,
   todayChicago,
   mondayOf,
   type Lang,
@@ -40,6 +42,23 @@ function redactPrivate(note: string): string {
 
 function moneyOrDash(value: number | null): string {
   return value == null ? "—" : formatMoney(value);
+}
+
+function tipCaption(job: Parameters<typeof jobTip>[0] & { tipByCleaner?: Partial<Record<"Leah" | "Nancy" | "Giselle", number>> }, label: string): string {
+  const shares = (["Leah", "Nancy", "Giselle"] as const)
+    .flatMap((name) => {
+      const amount = visibleTip(job.tipByCleaner?.[name]);
+      return amount == null ? [] : [`${name} ${formatMoney(amount)}`];
+    });
+  const total = formatMoney(jobTip(job));
+  return shares.length ? `${label} ${total} · ${shares.join(" · ")}` : `${label} ${total}`;
+}
+
+function payEquation(wages: number, tips: number, gas: number, total: number, tipsLabel: string): string {
+  const parts = [formatMoney(wages)];
+  if (tips > 0) parts.push(`${formatMoney(tips)} ${tipsLabel}`);
+  if (gas > 0) parts.push(formatMoney(gas));
+  return `${parts.join(" + ")} = ${formatMoney(total)}`;
 }
 
 export function Dashboard({ data, lang, tab }: { data: OwnerWeek; lang: Lang; tab: OwnerTab }) {
@@ -89,6 +108,7 @@ function Overview({ data, lang }: { data: OwnerWeek; lang: Lang }) {
     [String(data.reminders.length), text.rem, ""],
     [formatMoney(data.metrics.revenue), text.rev, text.revD],
     [formatMoney(data.metrics.labor), text.lab, text.labD],
+    ...(data.metrics.tips > 0 ? [[formatMoney(data.metrics.tips), text.tips, text.tipsPass] as [string, string, string]] : []),
     [formatMoney(data.metrics.profit), text.prof, text.profD],
     [formatMoney(data.metrics.profitAfterGas), text.net, text.netD],
   ];
@@ -131,6 +151,7 @@ function Overview({ data, lang }: { data: OwnerWeek; lang: Lang }) {
                       <p className="font-mono text-xs text-slate-300">{formatTimeRange(job.start, job.end)}</p>
                       <p className="text-xs text-slate-400">{formatTeam(job.team)}</p>
                       {job.price != null ? <p className="font-mono text-xs text-brand-100">{formatMoney(job.price)}</p> : null}
+                      {jobTip(job) > 0 ? <p className="font-mono text-xs text-brand-100">{tipCaption(job, text.tips)}</p> : null}
                       {job.sameDay ? <p className="mt-1 text-[10px] font-bold uppercase text-rose-200">{text.sameDay}</p> : null}
                       {job.cancelled ? <p className="mt-1 text-[10px] font-bold uppercase text-amber-200">{text.cancelled}</p> : null}
                       {!job.cancelled && job.note && /\bmoved\b/i.test(job.note) ? <p className="mt-1 text-[10px] font-bold uppercase text-amber-200">{text.moved}</p> : null}
@@ -179,6 +200,7 @@ function Jobs({ data, lang }: { data: OwnerWeek; lang: Lang }) {
               {job.note ? <p className="mt-1 text-sm text-slate-400">{redactPrivate(job.note)}</p> : null}
               {isMondayTerritoryJob(job) ? <p className="mt-1 text-sm text-brand-100">{text.territoryPay.replaceAll("{names}", paidTeam(job.team).join(" · ") || text.owner).replaceAll("{wage}", formatMoney(SOUTHRIDGE_MONDAY_WAGE))}</p> : null}
               <p className="mt-2 font-mono text-sm text-white">{text.cols[6]} {priced ? formatMoney(job.price ?? 0) : "—"} · {text.cols[7]} {formatMoney(labor)} · {text.cols[8]} {priced ? formatMoney((job.price ?? 0) - labor) : "—"}</p>
+              {jobTip(job) > 0 ? <p className="mt-1 font-mono text-sm text-brand-100">{tipCaption(job, text.tips)}</p> : null}
             </article>
           );
         })}
@@ -197,18 +219,21 @@ function Pay({ data, lang }: { data: OwnerWeek; lang: Lang }) {
         <h2 className="font-serif text-2xl text-white">{text.payTitle}</h2>
         <div className="mt-4 space-y-2">
           {data.pay.lines.map((line) => (
-            <div key={line.name} className="grid grid-cols-2 gap-2 rounded-xl border border-dark-border bg-dark-elevated p-3 text-sm sm:grid-cols-6">
-              <p className="font-semibold text-white">{line.name}</p>
-              <p className="text-slate-300">{formatHours(line.hours)} h</p>
-              <p className="font-mono text-slate-200">{line.ownerNoWage ? text.ownerNoWage : moneyOrDash(line.wages)}</p>
-              <p className="font-mono text-slate-200">{line.gas ? formatMoney(line.gas) : "—"}</p>
-              <p className="font-mono text-brand-100">{line.ownerNoWage ? "—" : moneyOrDash(line.total)}</p>
-              <p className="text-slate-400">{line.ownerNoWage ? text.owner : line.via}</p>
+            <div key={line.name} className="rounded-xl border border-dark-border bg-dark-elevated p-3 text-sm">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                <p className="font-semibold text-white">{line.name}</p>
+                <p className="text-slate-300">{formatHours(line.hours)} h</p>
+                <p className="font-mono text-slate-200">{line.ownerNoWage ? text.ownerNoWage : moneyOrDash(line.wages)}</p>
+                <p className="font-mono text-brand-100">{line.total == null ? "—" : moneyOrDash(line.total)}</p>
+                <p className="text-slate-400">{line.ownerNoWage ? text.owner : line.via}</p>
+              </div>
+              {line.tips > 0 ? <p className="mt-2 font-mono text-brand-100">{text.tips} {formatMoney(line.tips)}</p> : null}
+              {line.gas != null && line.gas > 0 ? <p className="mt-1 font-mono text-slate-200">{text.gasLabel} {formatMoney(line.gas)}</p> : null}
             </div>
           ))}
           <div className="flex items-center justify-between rounded-xl bg-brand-500 px-4 py-3 text-black">
             <span className="text-xs font-bold uppercase tracking-wider">{text.total}</span>
-            <span className="font-mono text-lg font-bold">{formatMoney(data.pay.totalWages)} + {formatMoney(data.pay.totalGas)} = {formatMoney(data.pay.total)}</span>
+            <span className="font-mono text-lg font-bold">{payEquation(data.pay.totalWages, data.pay.totalTips, data.pay.totalGas, data.pay.total, text.tips)}</span>
           </div>
         </div>
       </section>
