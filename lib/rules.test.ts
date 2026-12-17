@@ -58,16 +58,16 @@ describe("check numbers for the week of Nov 2–8, 2026", () => {
     expect(metrics.revenue).toBe(1100);
     expect(metrics.cleanerHours).toBe(38);
     expect(metrics.paidHours).toBe(34);
-    expect(metrics.labor).toBe(510);
-    expect(metrics.profit).toBe(590);
+    expect(metrics.labor).toBe(515);
+    expect(metrics.profit).toBe(585);
     expect(gas.miles).toBe(86.3);
     expect(gas.reimbursement).toBe(43.15);
     expect(metrics.nancyGas).toBe(43.15);
-    expect(metrics.profitAfterGas).toBe(546.85);
-    expect(pay.lines.find((line) => line.name === "Leah")?.total).toBe(270);
+    expect(metrics.profitAfterGas).toBe(541.85);
+    expect(pay.lines.find((line) => line.name === "Leah")?.total).toBe(275);
     expect(pay.lines.find((line) => line.name === "Nancy")?.total).toBe(283.15);
     expect(pay.lines.find((line) => line.name === "Giselle")?.ownerNoWage).toBe(true);
-    expect(pay.total).toBe(553.15);
+    expect(pay.total).toBe(558.15);
     expect(wages.venmo).toBe(3827.5);
     expect(wages.cashAppNancy).toBe(2020);
   });
@@ -125,18 +125,37 @@ describe("cadence, rentals, and exceptions", () => {
     expect(names).not.toContain("Terry & Angie");
     expect(names).not.toContain("Melrose");
     expect(names).not.toContain("Shady Oaks");
-    expect(jobs.find((job) => job.property === "Malm")?.price).toBeNull();
+    expect(jobs.find((job) => job.property === "Malm")?.price).toBe(120);
   });
 
-  it("leaves unpriced jobs out of revenue, labor, and profit", () => {
+  it("leaves a job with no known price out of revenue but still counts its wages", () => {
     const jobs = weekJobs("2026-11-09");
-    const metrics = weekMetrics(jobs, 0);
-    const malm = jobs.find((job) => job.property === "Malm");
-    expect(malm).toBeTruthy();
-    const withMalmPriced = jobs.map((job) => (job.property === "Malm" ? { ...job, price: 0 } : job));
-    expect(metrics.revenue).toBe(weekMetrics(jobs.filter((job) => job.price != null), 0).revenue);
-    expect(metrics.labor).toBe(weekMetrics(jobs.filter((job) => job.price != null), 0).labor);
-    expect(weekMetrics(withMalmPriced, 0).revenue).toBe(metrics.revenue);
+    const sample = jobs.find((job) => job.team.includes("Nancy"));
+    expect(sample).toBeTruthy();
+    const unpriced: ScheduleJob = { ...sample!, id: "unpriced", property: "Aranzatxa", price: null, payByCleaner: undefined };
+    const withUnpriced = [...jobs, unpriced];
+    const metrics = weekMetrics(withUnpriced, 0);
+    const pricedOnly = weekMetrics(withUnpriced.filter((job) => job.price != null), 0);
+    expect(metrics.revenue).toBe(pricedOnly.revenue);
+    expect(metrics.labor).toBe(pricedOnly.labor + jobLabor(unpriced));
+  });
+
+  it("pays no gas when Nancy's only stop is an Airbnb turnover", () => {
+    const sample = weekJobs("2026-11-02").find((job) => job.property === "McCoy");
+    expect(sample).toBeTruthy();
+    const onlyAirbnb: ScheduleJob = {
+      ...sample!,
+      id: "airbnb-only",
+      date: "2026-11-03",
+      start: "13:15",
+      property: "The Dubuque House (Airbnb)",
+      address: "330 W 5th St, Dubuque, IA",
+      team: ["Nancy"],
+      rentalKey: "airbnb",
+    };
+    const withHouse: ScheduleJob = { ...sample!, id: "house", date: "2026-11-03", start: "09:00", team: ["Nancy"] };
+    expect(weekGas([onlyAirbnb], "2026-11-02", cachedMiles, OFFICE).reimbursement).toBe(0);
+    expect(weekGas([onlyAirbnb, withHouse], "2026-11-02", cachedMiles, OFFICE).reimbursement).toBeGreaterThan(0);
   });
 
   it("schedules Southridge every Monday at 9–1 and pays Leah and Nancy $60 each", () => {
@@ -165,7 +184,7 @@ describe("cadence, rentals, and exceptions", () => {
     });
 
     const bumped = weekPay(weekJobs("2026-11-02"), 43.15, cleaners, 20);
-    expect(bumped.lines.find((line) => line.name === "Leah")?.wages).toBe(340);
+    expect(bumped.lines.find((line) => line.name === "Leah")?.wages).toBe(335);
     expect(bumped.lines.find((line) => line.name === "Nancy")?.wages).toBe(300);
     const leah = toCleanerView(weekJobs("2026-11-02"), "Leah", "2026-11-02", weekGas(weekJobs("2026-11-02"), "2026-11-02", cachedMiles, OFFICE), 20, "Venmo", false, false);
     expect(leah.pay).toMatchObject({ ownerNoWage: false });
@@ -177,7 +196,7 @@ describe("cadence, rentals, and exceptions", () => {
     expect(nightsBetween("2026-11-12", "2026-11-15")).toBe(3);
     expect(nightsBetween("2026-11-25", "2026-11-29")).toBe(4);
     expect(airbnbPrice(2)).toBe(55);
-    expect(airbnbPrice(3)).toBe(55);
+    expect(airbnbPrice(3)).toBe(75);
     expect(airbnbPrice(4)).toBe(75);
     const rows = rentalSchedule(stays, rentals);
     const skipped = rows.find((row) => row.arrive === "2026-11-06" && row.property.startsWith("Southridge"));
@@ -190,7 +209,7 @@ describe("cadence, rentals, and exceptions", () => {
     expect(mondayCheckout).toMatchObject({ cleaningDate: "2026-12-21", start: "11:00", end: "15:00", sameDay: false, price: 225 });
     expect(deegan?.price).toBe(75);
     expect(miller?.price).toBe(55);
-    expect(turnoverRevenue(rows)).toBe(2675);
+    expect(turnoverRevenue(rows)).toBe(2715);
   });
 
   it("cancels Malm on Nov 25, moves Beth to 9:00, and leaves Thanksgiving unconfirmed", () => {
@@ -226,7 +245,7 @@ describe("cleaner privacy", () => {
     assertCleanerPayload(view);
     expect(view.jobCount).toBe(7);
     expect(view.hours).toBe(18);
-    expect(view.pay).toMatchObject({ ownerNoWage: false, paidVia: "Venmo", wages: 270, gas: 0, total: 270 });
+    expect(view.pay).toMatchObject({ ownerNoWage: false, paidVia: "Venmo", wages: 275, gas: 0, total: 275 });
     const text = JSON.stringify(view);
     expect(text).not.toContain("Greg McCoy");
     expect(text).not.toContain("Emily Mccollugh");
